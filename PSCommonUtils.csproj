@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>disable</Nullable>
+    <AssemblyName>PSCommonUtils</AssemblyName>
+    <RootNamespace>PSCommonUtils</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <Using Include="System.Management.Automation" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.PowerShell.SDK" Version="7.6.0" />
+  </ItemGroup>
+</Project>
