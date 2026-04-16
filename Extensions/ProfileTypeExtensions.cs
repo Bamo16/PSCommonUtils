@@ -15,12 +15,19 @@ public static class ProfileTypeExtensions
         "7"
     );
 
-    public static string GetPath(this ProfileType type) => type switch
-    {
-        ProfileType.CurrentUserCurrentHost => Path.Combine(_userBase, "Microsoft.PowerShell_profile.ps1"),
-        ProfileType.CurrentUserAllHosts => Path.Combine(_userBase, "profile.ps1"),
-        ProfileType.AllUsersCurrentHost => Path.Combine(_systemBase, "Microsoft.PowerShell_profile.ps1"),
-        ProfileType.AllUsersAllHosts => Path.Combine(_systemBase, "profile.ps1"),
-        _ => throw new ArgumentOutOfRangeException(nameof(type), type, null),
-    };
+    public static string GetPath(this ProfileType type) =>
+        type switch
+        {
+            ProfileType.CurrentUserCurrentHost => Path.Combine(
+                _userBase,
+                "Microsoft.PowerShell_profile.ps1"
+            ),
+            ProfileType.CurrentUserAllHosts => Path.Combine(_userBase, "profile.ps1"),
+            ProfileType.AllUsersCurrentHost => Path.Combine(
+                _systemBase,
+                "Microsoft.PowerShell_profile.ps1"
+            ),
+            ProfileType.AllUsersAllHosts => Path.Combine(_systemBase, "profile.ps1"),
+            _ => throw new ArgumentOutOfRangeException(nameof(type), type, null),
+        };
 }

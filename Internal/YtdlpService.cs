@@ -131,9 +131,10 @@ internal static class YtdlpService
         };
 
         if (cookiesFromBrowser != CookiesFromBrowser.None)
-            args.AddRange(
-                ["--cookies-from-browser", cookiesFromBrowser.ToString().ToLowerInvariant()]
-            );
+            args.AddRange([
+                "--cookies-from-browser",
+                cookiesFromBrowser.ToString().ToLowerInvariant(),
+            ]);
 
         if (jsRuntime != JsRuntime.None)
             args.AddRange(["--js-runtime", jsRuntime.ToString().ToLowerInvariant()]);
@@ -229,9 +230,10 @@ internal static class YtdlpService
         };
 
         if (cookiesFromBrowser != CookiesFromBrowser.None)
-            args.AddRange(
-                ["--cookies-from-browser", cookiesFromBrowser.ToString().ToLowerInvariant()]
-            );
+            args.AddRange([
+                "--cookies-from-browser",
+                cookiesFromBrowser.ToString().ToLowerInvariant(),
+            ]);
 
         if (jsRuntime != JsRuntime.None)
             args.AddRange(["--js-runtime", jsRuntime.ToString().ToLowerInvariant()]);

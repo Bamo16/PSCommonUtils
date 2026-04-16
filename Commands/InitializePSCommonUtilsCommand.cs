@@ -6,7 +6,7 @@ using PSCommonUtils.Models;
 
 namespace PSCommonUtils.Commands;
 
-[Cmdlet(VerbsLifecycle.Initialize, "PSCommonUtils", SupportsShouldProcess = true)]
+[Cmdlet(VerbsData.Initialize, "PSCommonUtils", SupportsShouldProcess = true)]
 public class InitializePSCommonUtilsCommand : PSCmdlet
 {
     [Parameter(HelpMessage = "Re-install tools that are already present without prompting.")]
@@ -24,7 +24,9 @@ public class InitializePSCommonUtilsCommand : PSCmdlet
     [Parameter(HelpMessage = "Add the managed bin directory to the user PATH without prompting.")]
     public SwitchParameter AddToPath { get; set; }
 
-    [Parameter(HelpMessage = "Do not add the managed bin directory to the user PATH (skip prompt).")]
+    [Parameter(
+        HelpMessage = "Do not add the managed bin directory to the user PATH (skip prompt)."
+    )]
     public SwitchParameter NoPathChange { get; set; }
 
     // Represents all decisions made during the planning phase.
@@ -69,9 +71,19 @@ public class InitializePSCommonUtilsCommand : PSCmdlet
     {
         Separator();
 
-        var installFfmpeg        = !SkipFfmpeg        && ShouldInstall("ffmpeg",            SetupHelper.FfmpegInstalled,     config.Ffmpeg?.Release);
-        var installYtDlp         = !SkipYtDlp         && ShouldInstall("yt-dlp",            SetupHelper.YtDlpInstalled,      config.YtDlp?.Version);
-        var installAudioSep      = !SkipAudioSeparator && ShouldInstall("audio-separator",   SetupHelper.AudioSepInstalled,   config.AudioSeparator?.Version);
+        var installFfmpeg =
+            !SkipFfmpeg
+            && ShouldInstall("ffmpeg", SetupHelper.FfmpegInstalled, config.Ffmpeg?.Release);
+        var installYtDlp =
+            !SkipYtDlp
+            && ShouldInstall("yt-dlp", SetupHelper.YtDlpInstalled, config.YtDlp?.Version);
+        var installAudioSep =
+            !SkipAudioSeparator
+            && ShouldInstall(
+                "audio-separator",
+                SetupHelper.AudioSepInstalled,
+                config.AudioSeparator?.Version
+            );
 
         AudioSeparatorVariant variant = AudioSeparatorVariant.Cpu;
         if (installAudioSep)
@@ -86,12 +98,12 @@ public class InitializePSCommonUtilsCommand : PSCmdlet
     {
         if (!isInstalled)
         {
-            Host.UI.WriteLine($"  {toolName,-20} Not installed.");
+            Host.UI.WriteLine($"  {toolName, -20} Not installed.");
             return true;
         }
 
         var versionNote = installedVersion != null ? $" ({installedVersion})" : "";
-        Host.UI.WriteLine($"  {toolName,-20} Already installed{versionNote}.");
+        Host.UI.WriteLine($"  {toolName, -20} Already installed{versionNote}.");
 
         if (Force)
             return true;
@@ -107,9 +119,9 @@ public class InitializePSCommonUtilsCommand : PSCmdlet
         var (detected, gpuName) = DetectGpu();
         var recommendation = detected switch
         {
-            AudioSeparatorVariant.Cuda     => "CUDA  (fastest — NVIDIA GPU)",
+            AudioSeparatorVariant.Cuda => "CUDA  (fastest — NVIDIA GPU)",
             AudioSeparatorVariant.DirectML => "DirectML  (fast — AMD/Intel GPU on Windows)",
-            _                              => "CPU only  (no dedicated GPU detected)",
+            _ => "CPU only  (no dedicated GPU detected)",
         };
 
         Host.UI.WriteLine($"  Found:       {gpuName}");
@@ -118,16 +130,16 @@ public class InitializePSCommonUtilsCommand : PSCmdlet
 
         var choices = new Collection<ChoiceDescription>
         {
-            new("&CUDA",     "NVIDIA GPU — fastest, requires CUDA drivers"),
+            new("&CUDA", "NVIDIA GPU — fastest, requires CUDA drivers"),
             new("&DirectML", "AMD or Intel GPU — fast on Windows, no extra drivers needed"),
             new("&CPU only", "No GPU — slower but works everywhere"),
         };
 
         var defaultChoice = detected switch
         {
-            AudioSeparatorVariant.Cuda     => 0,
+            AudioSeparatorVariant.Cuda => 0,
             AudioSeparatorVariant.DirectML => 1,
-            _                              => 2,
+            _ => 2,
         };
 
         var choice = PromptForChoice(
@@ -147,16 +159,21 @@ public class InitializePSCommonUtilsCommand : PSCmdlet
 
     private bool ShouldAddToPath()
     {
-        if (NoPathChange)  return false;
-        if (AddToPath)     return true;
+        if (NoPathChange)
+            return false;
+        if (AddToPath)
+            return true;
 
         var alreadyOnPath = SetupHelper.IsOnUserPath(SetupHelper.ManagedBinDir);
-        if (alreadyOnPath) return false;
+        if (alreadyOnPath)
+            return false;
 
         Separator();
         Host.UI.WriteLine("  Add the managed bin directory to your user PATH?");
         Host.UI.WriteLine($"  Directory: {SetupHelper.ManagedBinDir}");
-        Host.UI.WriteLine("  This lets all programs (not just PowerShell) find ffmpeg, yt-dlp, etc.");
+        Host.UI.WriteLine(
+            "  This lets all programs (not just PowerShell) find ffmpeg, yt-dlp, etc."
+        );
         Host.UI.WriteLine("  You can undo this from System → Advanced → Environment Variables.");
         Host.UI.WriteLine("");
 
@@ -172,8 +189,11 @@ public class InitializePSCommonUtilsCommand : PSCmdlet
         if (plan.Ffmpeg)
         {
             if (InstallFfmpeg(config))
-                Host.UI.WriteLine(ConsoleColor.Green, Host.UI.RawUI.BackgroundColor,
-                    $"  [OK] ffmpeg   → {SetupHelper.FfmpegExe}");
+                Host.UI.WriteLine(
+                    ConsoleColor.Green,
+                    Host.UI.RawUI.BackgroundColor,
+                    $"  [OK] ffmpeg   → {SetupHelper.FfmpegExe}"
+                );
             else
                 WriteWarning("ffmpeg installation may be incomplete — check output above.");
         }
@@ -181,8 +201,11 @@ public class InitializePSCommonUtilsCommand : PSCmdlet
         if (plan.YtDlp)
         {
             if (InstallYtDlp(config))
-                Host.UI.WriteLine(ConsoleColor.Green, Host.UI.RawUI.BackgroundColor,
-                    $"  [OK] yt-dlp   → {SetupHelper.YtDlpExe}");
+                Host.UI.WriteLine(
+                    ConsoleColor.Green,
+                    Host.UI.RawUI.BackgroundColor,
+                    $"  [OK] yt-dlp   → {SetupHelper.YtDlpExe}"
+                );
             else
                 WriteWarning("yt-dlp installation may be incomplete — check output above.");
         }
@@ -190,18 +213,26 @@ public class InitializePSCommonUtilsCommand : PSCmdlet
         if (plan.AudioSeparator)
         {
             if (InstallAudioSeparator(plan.AudioSeparatorVariant, config))
-                Host.UI.WriteLine(ConsoleColor.Green, Host.UI.RawUI.BackgroundColor,
-                    $"  [OK] audio-separator ({plan.AudioSeparatorVariant}) → {SetupHelper.AudioSepExe}");
+                Host.UI.WriteLine(
+                    ConsoleColor.Green,
+                    Host.UI.RawUI.BackgroundColor,
+                    $"  [OK] audio-separator ({plan.AudioSeparatorVariant}) → {SetupHelper.AudioSepExe}"
+                );
             else
-                WriteWarning("audio-separator installation may be incomplete — check output above.");
+                WriteWarning(
+                    "audio-separator installation may be incomplete — check output above."
+                );
         }
 
         if (plan.AddToPath)
         {
             SetupHelper.AddToUserPath(SetupHelper.ManagedBinDir);
             config.PathAdded = true;
-            Host.UI.WriteLine(ConsoleColor.Green, Host.UI.RawUI.BackgroundColor,
-                $"  [OK] Added {SetupHelper.ManagedBinDir} to user PATH.");
+            Host.UI.WriteLine(
+                ConsoleColor.Green,
+                Host.UI.RawUI.BackgroundColor,
+                $"  [OK] Added {SetupHelper.ManagedBinDir} to user PATH."
+            );
         }
     }
 
@@ -212,16 +243,21 @@ public class InitializePSCommonUtilsCommand : PSCmdlet
         try
         {
             var (url, ffmpegVersion, release) = Task.Run(() =>
-                SetupHelper.GetNomercyFfmpegLatestAsync()
-            ).GetAwaiter().GetResult();
+                    SetupHelper.GetNomercyFfmpegLatestAsync()
+                )
+                .GetAwaiter()
+                .GetResult();
 
             var zipPath = Path.Combine(SetupHelper.TempDir, "ffmpeg.zip");
 
             DownloadWithProgress(url, zipPath, $"ffmpeg (NoMercy {release})", activityId: 1);
 
             WriteVerbose("[Initialize-PSCommonUtils] Extracting ffmpeg, ffprobe, ffplay...");
-            SetupHelper.ExtractFromZip(zipPath, SetupHelper.ManagedBinDir,
-                ["ffmpeg.exe", "ffprobe.exe", "ffplay.exe"]);
+            SetupHelper.ExtractFromZip(
+                zipPath,
+                SetupHelper.ManagedBinDir,
+                ["ffmpeg.exe", "ffprobe.exe", "ffplay.exe"]
+            );
 
             File.Delete(zipPath);
 
@@ -235,7 +271,9 @@ public class InitializePSCommonUtilsCommand : PSCmdlet
         }
         catch (Exception ex)
         {
-            WriteError(new ErrorRecord(ex, "FfmpegInstallFailed", ErrorCategory.NotInstalled, null));
+            WriteError(
+                new ErrorRecord(ex, "FfmpegInstallFailed", ErrorCategory.NotInstalled, null)
+            );
             return false;
         }
     }
@@ -245,7 +283,9 @@ public class InitializePSCommonUtilsCommand : PSCmdlet
         try
         {
             WriteVerbose("[Initialize-PSCommonUtils] Querying yt-dlp latest version...");
-            var version = Task.Run(() => SetupHelper.GetYtDlpLatestVersionAsync()).GetAwaiter().GetResult();
+            var version = Task.Run(() => SetupHelper.GetYtDlpLatestVersionAsync())
+                .GetAwaiter()
+                .GetResult();
 
             // GitHub's releases/latest/download redirect always points at the newest asset.
             var url = "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe";
@@ -273,29 +313,44 @@ public class InitializePSCommonUtilsCommand : PSCmdlet
 
                 if (!SetupHelper.UvInstalled)
                 {
-                    WriteError(new ErrorRecord(
-                        new InvalidOperationException("uv was not found after installation."),
-                        "UvInstallFailed", ErrorCategory.NotInstalled, null
-                    ));
+                    WriteError(
+                        new ErrorRecord(
+                            new InvalidOperationException("uv was not found after installation."),
+                            "UvInstallFailed",
+                            ErrorCategory.NotInstalled,
+                            null
+                        )
+                    );
                     return false;
                 }
 
-                Host.UI.WriteLine(ConsoleColor.Green, Host.UI.RawUI.BackgroundColor,
-                    "  [OK] uv installed.");
+                Host.UI.WriteLine(
+                    ConsoleColor.Green,
+                    Host.UI.RawUI.BackgroundColor,
+                    "  [OK] uv installed."
+                );
             }
 
             var extra = SetupHelper.GetPipExtra(variant);
             Host.UI.WriteLine($"  Installing audio-separator[{extra}] via uv...");
-            Host.UI.WriteLine("  (This downloads several hundred MB of Python packages on first run.)");
+            Host.UI.WriteLine(
+                "  (This downloads several hundred MB of Python packages on first run.)"
+            );
             Host.UI.WriteLine("");
 
             var exitCode = SetupHelper.RunUvToolInstall(variant);
             if (exitCode != 0)
             {
-                WriteError(new ErrorRecord(
-                    new InvalidOperationException($"uv tool install exited with code {exitCode}."),
-                    "AudioSepInstallFailed", ErrorCategory.NotInstalled, null
-                ));
+                WriteError(
+                    new ErrorRecord(
+                        new InvalidOperationException(
+                            $"uv tool install exited with code {exitCode}."
+                        ),
+                        "AudioSepInstallFailed",
+                        ErrorCategory.NotInstalled,
+                        null
+                    )
+                );
                 return false;
             }
 
@@ -310,7 +365,9 @@ public class InitializePSCommonUtilsCommand : PSCmdlet
         }
         catch (Exception ex)
         {
-            WriteError(new ErrorRecord(ex, "AudioSepInstallFailed", ErrorCategory.NotInstalled, null));
+            WriteError(
+                new ErrorRecord(ex, "AudioSepInstallFailed", ErrorCategory.NotInstalled, null)
+            );
             return false;
         }
     }
@@ -318,7 +375,8 @@ public class InitializePSCommonUtilsCommand : PSCmdlet
     private void InstallUv()
     {
         // uv ships a standalone zip with just uv.exe + uvx.exe — no installer required.
-        var url     = "https://github.com/astral-sh/uv/releases/latest/download/uv-x86_64-pc-windows-msvc.zip";
+        var url =
+            "https://github.com/astral-sh/uv/releases/latest/download/uv-x86_64-pc-windows-msvc.zip";
         var zipPath = Path.Combine(SetupHelper.TempDir, "uv.zip");
 
         DownloadWithProgress(url, zipPath, "uv", activityId: 3);
@@ -334,8 +392,8 @@ public class InitializePSCommonUtilsCommand : PSCmdlet
         try
         {
             var results = InvokeCommand.InvokeScript(
-                "@(Get-CimInstance -ClassName Win32_VideoController -ErrorAction SilentlyContinue " +
-                "| Select-Object -ExpandProperty Name)"
+                "@(Get-CimInstance -ClassName Win32_VideoController -ErrorAction SilentlyContinue "
+                    + "| Select-Object -ExpandProperty Name)"
             );
 
             var names = results
@@ -344,14 +402,16 @@ public class InitializePSCommonUtilsCommand : PSCmdlet
                 .ToList();
 
             var nvidia = names.FirstOrDefault(n =>
-                n.Contains("NVIDIA", StringComparison.OrdinalIgnoreCase));
+                n.Contains("NVIDIA", StringComparison.OrdinalIgnoreCase)
+            );
             if (nvidia != null)
                 return (AudioSeparatorVariant.Cuda, nvidia);
 
             var dml = names.FirstOrDefault(n =>
-                n.Contains("AMD",    StringComparison.OrdinalIgnoreCase) ||
-                n.Contains("Radeon", StringComparison.OrdinalIgnoreCase) ||
-                n.Contains("Intel",  StringComparison.OrdinalIgnoreCase));
+                n.Contains("AMD", StringComparison.OrdinalIgnoreCase)
+                || n.Contains("Radeon", StringComparison.OrdinalIgnoreCase)
+                || n.Contains("Intel", StringComparison.OrdinalIgnoreCase)
+            );
             if (dml != null)
                 return (AudioSeparatorVariant.DirectML, dml);
         }
@@ -371,12 +431,20 @@ public class InitializePSCommonUtilsCommand : PSCmdlet
         };
         WriteProgress(record);
 
-        Task.Run(() => SetupHelper.DownloadFileAsync(url, destPath, pct =>
-        {
-            record.PercentComplete    = pct;
-            record.StatusDescription  = $"{pct}%";
-            WriteProgress(record);
-        })).GetAwaiter().GetResult();
+        Task.Run(() =>
+                SetupHelper.DownloadFileAsync(
+                    url,
+                    destPath,
+                    pct =>
+                    {
+                        record.PercentComplete = pct;
+                        record.StatusDescription = $"{pct}%";
+                        WriteProgress(record);
+                    }
+                )
+            )
+            .GetAwaiter()
+            .GetResult();
 
         record.RecordType = ProgressRecordType.Completed;
         WriteProgress(record);
@@ -386,11 +454,7 @@ public class InitializePSCommonUtilsCommand : PSCmdlet
     {
         try
         {
-            var choices = new Collection<ChoiceDescription>
-            {
-                new("&Yes"),
-                new("&No"),
-            };
+            var choices = new Collection<ChoiceDescription> { new("&Yes"), new("&No") };
             var result = Host.UI.PromptForChoice("", prompt, choices, defaultYes ? 0 : 1);
             return result == 0;
         }
@@ -400,10 +464,21 @@ public class InitializePSCommonUtilsCommand : PSCmdlet
         }
     }
 
-    private int PromptForChoice(string caption, string message, Collection<ChoiceDescription> choices, int defaultChoice)
+    private int PromptForChoice(
+        string caption,
+        string message,
+        Collection<ChoiceDescription> choices,
+        int defaultChoice
+    )
     {
-        try { return Host.UI.PromptForChoice(caption, message, choices, defaultChoice); }
-        catch { return defaultChoice; }
+        try
+        {
+            return Host.UI.PromptForChoice(caption, message, choices, defaultChoice);
+        }
+        catch
+        {
+            return defaultChoice;
+        }
     }
 
     // ── Output formatting ─────────────────────────────────────────────────────
@@ -425,37 +500,51 @@ public class InitializePSCommonUtilsCommand : PSCmdlet
     {
         Separator();
         Host.UI.WriteLine("  Ready to install:");
-        if (plan.Ffmpeg)        Host.UI.WriteLine("    • ffmpeg, ffprobe, ffplay  (NoMercy build)");
-        if (plan.YtDlp)         Host.UI.WriteLine("    • yt-dlp");
-        if (plan.AudioSeparator) Host.UI.WriteLine($"    • audio-separator  [{SetupHelper.GetPipExtra(plan.AudioSeparatorVariant)}]");
-        if (plan.AddToPath)     Host.UI.WriteLine($"    • Add {SetupHelper.ManagedBinDir} to user PATH");
+        if (plan.Ffmpeg)
+            Host.UI.WriteLine("    • ffmpeg, ffprobe, ffplay  (NoMercy build)");
+        if (plan.YtDlp)
+            Host.UI.WriteLine("    • yt-dlp");
+        if (plan.AudioSeparator)
+            Host.UI.WriteLine(
+                $"    • audio-separator  [{SetupHelper.GetPipExtra(plan.AudioSeparatorVariant)}]"
+            );
+        if (plan.AddToPath)
+            Host.UI.WriteLine($"    • Add {SetupHelper.ManagedBinDir} to user PATH");
     }
 
     private void PrintCompletionSummary(SetupConfig config, InstallPlan plan)
     {
         Separator();
-        Host.UI.WriteLine(ConsoleColor.Cyan, Host.UI.RawUI.BackgroundColor,
-            "  Setup complete!");
+        Host.UI.WriteLine(ConsoleColor.Cyan, Host.UI.RawUI.BackgroundColor, "  Setup complete!");
         Host.UI.WriteLine("");
 
         if (config.Ffmpeg != null)
-            Host.UI.WriteLine($"  ffmpeg           {config.Ffmpeg.FfmpegVersion}  ({config.Ffmpeg.Release})");
+            Host.UI.WriteLine(
+                $"  ffmpeg           {config.Ffmpeg.FfmpegVersion}  ({config.Ffmpeg.Release})"
+            );
         if (config.YtDlp != null)
             Host.UI.WriteLine($"  yt-dlp           {config.YtDlp.Version}");
         if (config.AudioSeparator != null)
-            Host.UI.WriteLine($"  audio-separator  {config.AudioSeparator.Version}  [{config.AudioSeparator.Variant}]");
+            Host.UI.WriteLine(
+                $"  audio-separator  {config.AudioSeparator.Version}  [{config.AudioSeparator.Variant}]"
+            );
 
         Host.UI.WriteLine("");
 
         if (plan.AddToPath || config.PathAdded)
             Host.UI.WriteLine("  PATH updated — restart your terminal for it to take effect.");
         else
-            Host.UI.WriteLine("  Restart your PowerShell session to apply the new binary defaults.");
+            Host.UI.WriteLine(
+                "  Restart your PowerShell session to apply the new binary defaults."
+            );
 
         Host.UI.WriteLine("");
     }
 
     private void Separator() =>
-        Host.UI.WriteLine(Host.UI.RawUI.ForegroundColor, Host.UI.RawUI.BackgroundColor,
-            "  ───────────────────────────────────────────");
+        Host.UI.WriteLine(
+            Host.UI.RawUI.ForegroundColor,
+            Host.UI.RawUI.BackgroundColor,
+            "  ───────────────────────────────────────────"
+        );
 }

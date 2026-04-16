@@ -21,8 +21,14 @@ public class SetupConfig
 
     public static SetupConfig Load(string path)
     {
-        try { return JsonSerializer.Deserialize<SetupConfig>(File.ReadAllText(path), _opts) ?? new(); }
-        catch { return new(); }
+        try
+        {
+            return JsonSerializer.Deserialize<SetupConfig>(File.ReadAllText(path), _opts) ?? new();
+        }
+        catch
+        {
+            return new();
+        }
     }
 
     public void Save(string path)

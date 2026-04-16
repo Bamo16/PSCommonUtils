@@ -58,7 +58,12 @@ public class ExportYouTubeAudioCommand : PSCmdlet
                 ? $"https://music.youtube.com/watch?v={videoId}"
                 : video;
 
-            var audio = YtdlpService.ResolveAudio(targetUrl, YtdlpPath, CookiesFromBrowser, JsRuntime);
+            var audio = YtdlpService.ResolveAudio(
+                targetUrl,
+                YtdlpPath,
+                CookiesFromBrowser,
+                JsRuntime
+            );
             if (audio == null)
             {
                 WriteWarning($"Failed to retrieve audio info for: {targetUrl}");
@@ -88,7 +93,8 @@ public class ExportYouTubeAudioCommand : PSCmdlet
             }
 
             var sourceCodec = audio.Metadata.Acodec ?? "unknown";
-            var sourceBitrate = audio.Metadata.Abr?.ToString(CultureInfo.InvariantCulture) ?? "unknown";
+            var sourceBitrate =
+                audio.Metadata.Abr?.ToString(CultureInfo.InvariantCulture) ?? "unknown";
 
             var ffmpegArgs = new List<string>
             {

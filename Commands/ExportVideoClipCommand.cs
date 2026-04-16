@@ -81,16 +81,26 @@ public class ExportVideoClipCommand : PSCmdlet
         string[] ffmpegArgs =
         [
             "-hide_banner",
-            "-loglevel", LogLevel.ToString().ToLowerInvariant(),
-            "-ss", startSec,
-            "-t", durationSec,
-            "-i", streams.VideoUrl,
-            "-ss", startSec,
-            "-t", durationSec,
-            "-i", streams.AudioUrl,
-            "-map", "0:v",
-            "-map", "1:a",
-            "-f", "matroska",
+            "-loglevel",
+            LogLevel.ToString().ToLowerInvariant(),
+            "-ss",
+            startSec,
+            "-t",
+            durationSec,
+            "-i",
+            streams.VideoUrl,
+            "-ss",
+            startSec,
+            "-t",
+            durationSec,
+            "-i",
+            streams.AudioUrl,
+            "-map",
+            "0:v",
+            "-map",
+            "1:a",
+            "-f",
+            "matroska",
             "pipe:1",
         ];
 
@@ -112,19 +122,28 @@ public class ExportVideoClipCommand : PSCmdlet
             RedirectStandardInput = true,
         };
 
-        using var ffmpeg = Process.Start(ffmpegInfo)
+        using var ffmpeg =
+            Process.Start(ffmpegInfo)
             ?? throw new InvalidOperationException("Failed to start ffmpeg");
-        using var ffplay = Process.Start(ffplayInfo)
+        using var ffplay =
+            Process.Start(ffplayInfo)
             ?? throw new InvalidOperationException("Failed to start ffplay");
 
-        var pipeTask = ffmpeg.StandardOutput.BaseStream.CopyToAsync(ffplay.StandardInput.BaseStream);
+        var pipeTask = ffmpeg.StandardOutput.BaseStream.CopyToAsync(
+            ffplay.StandardInput.BaseStream
+        );
         ffmpeg.WaitForExit();
         ffplay.StandardInput.Close();
         pipeTask.GetAwaiter().GetResult();
         ffplay.WaitForExit();
     }
 
-    private void RunEncode(YtdlpStreamResult streams, string startSec, string durationSec, double durationSeconds)
+    private void RunEncode(
+        YtdlpStreamResult streams,
+        string startSec,
+        string durationSec,
+        double durationSeconds
+    )
     {
         // Resolve output path
         var outputPath = OutputPath;
@@ -132,20 +151,30 @@ public class ExportVideoClipCommand : PSCmdlet
         {
             var title = streams.Metadata?.Title ?? "clip";
             var safeName = SanitizeFileName(title);
-            outputPath = Path.Combine(SessionState.Path.CurrentFileSystemLocation.Path, $"{safeName}.webm");
+            outputPath = Path.Combine(
+                SessionState.Path.CurrentFileSystemLocation.Path,
+                $"{safeName}.webm"
+            );
         }
 
         if (File.Exists(outputPath) && !Force)
         {
-            WriteWarning($"[Export-VideoClip] File already exists (use -Force to overwrite): {outputPath}");
+            WriteWarning(
+                $"[Export-VideoClip] File already exists (use -Force to overwrite): {outputPath}"
+            );
             return;
         }
 
         // Build preset, overriding MaxSizeMB if the user supplied it
-        var preset = VideoClipPreset.Discord10MB with { MaxSizeMB = MaxSizeMB };
+        var preset = VideoClipPreset.Discord10MB with
+        {
+            MaxSizeMB = MaxSizeMB,
+        };
 
         var videoBitrateKbps = preset.CalculateVideoBitrateKbps(durationSeconds);
-        WriteVerbose($"[Export-VideoClip] Video bitrate: {videoBitrateKbps}k (duration: {durationSeconds:F1}s, max: {preset.MaxSizeMB}MB)");
+        WriteVerbose(
+            $"[Export-VideoClip] Video bitrate: {videoBitrateKbps}k (duration: {durationSeconds:F1}s, max: {preset.MaxSizeMB}MB)"
+        );
 
         // Two-pass log file base (ffmpeg appends -0.log)
         var passLogBase = Path.Combine(Path.GetTempPath(), $"ffmpeg2pass-{Guid.NewGuid():N}");
@@ -155,19 +184,38 @@ public class ExportVideoClipCommand : PSCmdlet
         // scale filter: shrink to fit within MaxWidth x MaxHeight, keep aspect ratio,
         // ensure dimensions are divisible by 2 (VP9 requirement)
         var scaleFilter =
-            $"scale='min({preset.MaxWidth},iw)':'min({preset.MaxHeight},ih)'" +
-            ":force_original_aspect_ratio=decrease:force_divisible_by=2";
+            $"scale='min({preset.MaxWidth},iw)':'min({preset.MaxHeight},ih)'"
+            + ":force_original_aspect_ratio=decrease:force_divisible_by=2";
 
         // Null output device — NUL on Windows, /dev/null elsewhere
         var nullOutput = RuntimeInformation.IsOSPlatform(OSPlatform.Windows) ? "NUL" : "/dev/null";
 
         try
         {
-            RunPass1(streams.VideoUrl, startSec, durationSec, videoBitrateKbps,
-                logLevel, scaleFilter, passLogBase, nullOutput, outputPath);
+            RunPass1(
+                streams.VideoUrl,
+                startSec,
+                durationSec,
+                videoBitrateKbps,
+                logLevel,
+                scaleFilter,
+                passLogBase,
+                nullOutput,
+                outputPath
+            );
 
-            RunPass2(streams.VideoUrl, streams.AudioUrl, startSec, durationSec,
-                videoBitrateKbps, logLevel, scaleFilter, passLogBase, outputPath, preset);
+            RunPass2(
+                streams.VideoUrl,
+                streams.AudioUrl,
+                startSec,
+                durationSec,
+                videoBitrateKbps,
+                logLevel,
+                scaleFilter,
+                passLogBase,
+                outputPath,
+                preset
+            );
         }
         finally
         {
@@ -179,7 +227,8 @@ public class ExportVideoClipCommand : PSCmdlet
             Host.UI.WriteLine(
                 ConsoleColor.Green,
                 Host.UI.RawUI.BackgroundColor,
-                $"[Export-VideoClip] Exported: {outputPath}");
+                $"[Export-VideoClip] Exported: {outputPath}"
+            );
         }
     }
 
@@ -192,27 +241,41 @@ public class ExportVideoClipCommand : PSCmdlet
         string scaleFilter,
         string passLogBase,
         string nullOutput,
-        string outputPath)
+        string outputPath
+    )
     {
         // -ss before -i resets the timeline; use -t (duration) not -to for consistency
         string[] args =
         [
             "-hide_banner",
-            "-loglevel", logLevel,
+            "-loglevel",
+            logLevel,
             "-stats",
-            "-ss", startSec,
-            "-t", durationSec,
-            "-i", videoUrl,
-            "-map", "0:v",
-            "-c:v", "libvpx-vp9",
-            "-b:v", $"{videoBitrateKbps}k",
-            "-deadline", "good",
-            "-cpu-used", "4",
-            "-vf", scaleFilter,
-            "-pass", "1",
-            "-passlogfile", passLogBase,
+            "-ss",
+            startSec,
+            "-t",
+            durationSec,
+            "-i",
+            videoUrl,
+            "-map",
+            "0:v",
+            "-c:v",
+            "libvpx-vp9",
+            "-b:v",
+            $"{videoBitrateKbps}k",
+            "-deadline",
+            "good",
+            "-cpu-used",
+            "4",
+            "-vf",
+            scaleFilter,
+            "-pass",
+            "1",
+            "-passlogfile",
+            passLogBase,
             "-an",
-            "-f", "null",
+            "-f",
+            "null",
             nullOutput,
         ];
 
@@ -233,32 +296,51 @@ public class ExportVideoClipCommand : PSCmdlet
         string scaleFilter,
         string passLogBase,
         string outputPath,
-        VideoClipPreset preset)
+        VideoClipPreset preset
+    )
     {
         // Two inputs: video stream and audio stream (separate CDN URLs from yt-dlp bestvideo+bestaudio)
         // -ss before each -i resets the timeline; use -t for duration
         string[] args =
         [
             "-hide_banner",
-            "-loglevel", logLevel,
+            "-loglevel",
+            logLevel,
             "-stats",
-            "-ss", startSec,
-            "-t", durationSec,
-            "-i", videoUrl,
-            "-ss", startSec,
-            "-t", durationSec,
-            "-i", audioUrl,
-            "-map", "0:v",
-            "-map", "1:a",
-            "-c:v", "libvpx-vp9",
-            "-b:v", $"{videoBitrateKbps}k",
-            "-deadline", "good",
-            "-cpu-used", "4",
-            "-vf", scaleFilter,
-            "-pass", "2",
-            "-passlogfile", passLogBase,
-            "-c:a", preset.AudioCodec,
-            "-b:a", $"{preset.AudioBitrateKbps}k",
+            "-ss",
+            startSec,
+            "-t",
+            durationSec,
+            "-i",
+            videoUrl,
+            "-ss",
+            startSec,
+            "-t",
+            durationSec,
+            "-i",
+            audioUrl,
+            "-map",
+            "0:v",
+            "-map",
+            "1:a",
+            "-c:v",
+            "libvpx-vp9",
+            "-b:v",
+            $"{videoBitrateKbps}k",
+            "-deadline",
+            "good",
+            "-cpu-used",
+            "4",
+            "-vf",
+            scaleFilter,
+            "-pass",
+            "2",
+            "-passlogfile",
+            passLogBase,
+            "-c:a",
+            preset.AudioCodec,
+            "-b:a",
+            $"{preset.AudioBitrateKbps}k",
             "-y",
             outputPath,
         ];

@@ -4,7 +4,12 @@ using PSCommonUtils.Models;
 
 namespace PSCommonUtils.Commands;
 
-[Cmdlet(VerbsCommon.New, "AlbumArtMusicVideo", SupportsShouldProcess = true, ConfirmImpact = ConfirmImpact.High)]
+[Cmdlet(
+    VerbsCommon.New,
+    "AlbumArtMusicVideo",
+    SupportsShouldProcess = true,
+    ConfirmImpact = ConfirmImpact.High
+)]
 public class NewAlbumArtMusicVideoCommand : PSCmdlet
 {
     [Parameter(Mandatory = true, Position = 0, ValueFromPipelineByPropertyName = true)]
@@ -36,8 +41,12 @@ public class NewAlbumArtMusicVideoCommand : PSCmdlet
 
     protected override void ProcessRecord()
     {
-        var resolvedAudio = SessionState.Path.GetResolvedProviderPathFromPSPath(AudioPath, out _).First();
-        var resolvedArt = SessionState.Path.GetResolvedProviderPathFromPSPath(AlbumArtPath, out _).First();
+        var resolvedAudio = SessionState
+            .Path.GetResolvedProviderPathFromPSPath(AudioPath, out _)
+            .First();
+        var resolvedArt = SessionState
+            .Path.GetResolvedProviderPathFromPSPath(AlbumArtPath, out _)
+            .First();
 
         var audioInfo = ProbeFile(resolvedAudio);
         var artInfo = ProbeFile(resolvedArt);
@@ -69,7 +78,9 @@ public class NewAlbumArtMusicVideoCommand : PSCmdlet
                 var targetHeight = artHeight % 2 == 0 ? artHeight : artHeight + 1;
                 filterParts.Add($"scale=-2:{targetHeight}:flags={scalingFlag}");
                 filterParts.Add("pad=ih*16/9:ih:(ow-iw)/2:(oh-ih)/2:black");
-                WriteVerbose("[New-AlbumArtMusicVideo] Applying 16:9 pillarboxing for YouTube compatibility.");
+                WriteVerbose(
+                    "[New-AlbumArtMusicVideo] Applying 16:9 pillarboxing for YouTube compatibility."
+                );
             }
             else
             {
@@ -83,18 +94,30 @@ public class NewAlbumArtMusicVideoCommand : PSCmdlet
 
         var baseArgs = new List<string>
         {
-            "-framerate", FrameRate.ToString(),
-            "-loop", "1",
-            "-i", resolvedArt,
-            "-i", resolvedAudio,
-            "-t", audioDuration.ToString(),
-            "-vcodec", "libx264",
-            "-tune", "stillimage",
-            "-preset", "slow",
-            "-crf", Crf.ToString(),
-            "-map", videoStreamMap,
-            "-map", "1:a",
-            "-pix_fmt", "yuv420p",
+            "-framerate",
+            FrameRate.ToString(),
+            "-loop",
+            "1",
+            "-i",
+            resolvedArt,
+            "-i",
+            resolvedAudio,
+            "-t",
+            audioDuration.ToString(),
+            "-vcodec",
+            "libx264",
+            "-tune",
+            "stillimage",
+            "-preset",
+            "slow",
+            "-crf",
+            Crf.ToString(),
+            "-map",
+            videoStreamMap,
+            "-map",
+            "1:a",
+            "-pix_fmt",
+            "yuv420p",
         };
 
         foreach (var type in VideoType.OrderByDescending(t => t))
@@ -102,11 +125,10 @@ public class NewAlbumArtMusicVideoCommand : PSCmdlet
             var isLossless = type == Enums.VideoType.Lossless;
             var ext = isLossless ? ".mov" : ".mp4";
 
-            var targetPath = string.IsNullOrWhiteSpace(OutputName)
-                ? Path.ChangeExtension(resolvedAudio, ext)
-                : Path.HasExtension(OutputName)
-                    ? Path.ChangeExtension(OutputName, ext)
-                    : $"{OutputName}{ext}";
+            var targetPath =
+                string.IsNullOrWhiteSpace(OutputName) ? Path.ChangeExtension(resolvedAudio, ext)
+                : Path.HasExtension(OutputName) ? Path.ChangeExtension(OutputName, ext)
+                : $"{OutputName}{ext}";
 
             var action = File.Exists(targetPath) ? "Overwrite" : "Create";
 
@@ -116,7 +138,13 @@ public class NewAlbumArtMusicVideoCommand : PSCmdlet
             // Lossless: copy audio if already pcm/aac/mp3, otherwise transcode to pcm_s16le
             // Compressed: encode to AAC
             var typeArgs = isLossless
-                ? new[] { "-acodec", audioCodec.Contains("pcm") || audioCodec is "aac" or "mp3" ? "copy" : "pcm_s16le" }
+                ? new[]
+                {
+                    "-acodec",
+                    audioCodec.Contains("pcm") || audioCodec is "aac" or "mp3"
+                        ? "copy"
+                        : "pcm_s16le",
+                }
                 : new[] { "-acodec", "aac", "-b:a", AacBitrate };
 
             var allArgs = new List<string>();
@@ -134,8 +162,10 @@ public class NewAlbumArtMusicVideoCommand : PSCmdlet
     {
         string[] args =
         [
-            "-loglevel", "fatal",
-            "-print_format", "json",
+            "-loglevel",
+            "fatal",
+            "-print_format",
+            "json",
             "-show_error",
             "-show_format",
             "-show_streams",
@@ -145,5 +175,4 @@ public class NewAlbumArtMusicVideoCommand : PSCmdlet
         var json = ProcessHelper.CaptureOutput("ffprobe", args);
         return VideoInfo.FromJson(json);
     }
-
 }

@@ -20,8 +20,18 @@ public class FrameInfo
         return new FrameInfo
         {
             KeyFrame = values.GetValueOrDefault("key_frame") == "1",
-            BestEffortTimestamp = long.TryParse(values.GetValueOrDefault("best_effort_timestamp"), out var ts) ? ts : 0,
-            BestEffortTimestampTime = decimal.TryParse(values.GetValueOrDefault("best_effort_timestamp_time"), out var tst) ? tst : 0,
+            BestEffortTimestamp = long.TryParse(
+                values.GetValueOrDefault("best_effort_timestamp"),
+                out var ts
+            )
+                ? ts
+                : 0,
+            BestEffortTimestampTime = decimal.TryParse(
+                values.GetValueOrDefault("best_effort_timestamp_time"),
+                out var tst
+            )
+                ? tst
+                : 0,
             PictType = values.GetValueOrDefault("pict_type") is { Length: > 0 } pt ? pt[0] : ' ',
         };
     }
