@@ -46,10 +46,7 @@ public class InvokeStemSeparationCommand : PSCmdlet
         var baseName = Path.GetFileNameWithoutExtension(resolvedInput);
 
         var outputDir = ResolveOutputDir();
-        Directory.CreateDirectory(outputDir);
-
         var modelsDir = ResolveModelsDir();
-        Directory.CreateDirectory(modelsDir);
 
         if (
             !ShouldProcess(
@@ -58,6 +55,9 @@ public class InvokeStemSeparationCommand : PSCmdlet
             )
         )
             return;
+
+        Directory.CreateDirectory(outputDir);
+        Directory.CreateDirectory(modelsDir);
 
         var tempRoot = Path.Combine(Path.GetTempPath(), $"stem-ensemble-{Guid.NewGuid():N}");
         Directory.CreateDirectory(tempRoot);
@@ -77,13 +77,19 @@ public class InvokeStemSeparationCommand : PSCmdlet
                     $"[Invoke-StemSeparation] Pass {passNum}/{_models.Length}: {_models[i]}"
                 );
 
-                var exitCode = RunSeparationPass(resolvedInput, _models[i], modelsDir, passDir);
+                var (exitCode, stderr) = RunSeparationPass(
+                    resolvedInput,
+                    _models[i],
+                    modelsDir,
+                    passDir
+                );
                 if (exitCode != 0)
                 {
+                    var detail = string.IsNullOrWhiteSpace(stderr) ? "" : $"\n{stderr.Trim()}";
                     ThrowTerminatingError(
                         new ErrorRecord(
                             new InvalidOperationException(
-                                $"audio-separator exited with code {exitCode} on pass {passNum} ({_models[i]})"
+                                $"audio-separator exited with code {exitCode} on pass {passNum} ({_models[i]}){detail}"
                             ),
                             "StemSeparationFailed",
                             ErrorCategory.OperationStopped,
@@ -129,11 +135,8 @@ public class InvokeStemSeparationCommand : PSCmdlet
                 instrumentalStems.Add(instrumental);
             }
 
-            var vocalsOut = Path.Combine(outputDir, $"{baseName}_(Ensemble_Vocals).flac");
-            var instrumentalOut = Path.Combine(
-                outputDir,
-                $"{baseName}_(Ensemble_Instrumental).flac"
-            );
+            var vocalsOut = Path.Combine(outputDir, $"{baseName} (Vocal).flac");
+            var instrumentalOut = Path.Combine(outputDir, $"{baseName} (Instrumental).flac");
 
             WriteVerbose($"[Invoke-StemSeparation] Mixing {vocalStems.Count} vocal stems");
             MixEnsemble(vocalStems, vocalsOut);
@@ -189,7 +192,12 @@ public class InvokeStemSeparationCommand : PSCmdlet
         }
     }
 
-    private int RunSeparationPass(string inputFile, string model, string modelsDir, string passDir)
+    private (int ExitCode, string StdErr) RunSeparationPass(
+        string inputFile,
+        string model,
+        string modelsDir,
+        string passDir
+    )
     {
         string[] args =
         [
@@ -206,7 +214,11 @@ public class InvokeStemSeparationCommand : PSCmdlet
             Overlap.ToString(),
         ];
 
-        return ProcessHelper.RunInteractive(AudioSeparatorPath, args);
+        return ProcessHelper.RunStreamingOutput(
+            AudioSeparatorPath,
+            args,
+            line => WriteVerbose($"[audio-separator] {line}")
+        );
     }
 
     private void MixEnsemble(List<string> stems, string outputPath)
@@ -268,8 +280,10 @@ public class InvokeStemSeparationCommand : PSCmdlet
             .GetFiles(passDir, "*.flac")
             .FirstOrDefault(f =>
                 isVocals
-                    ? Path.GetFileName(f).Contains("(Vocals)")
-                    : Path.GetFileName(f).Contains("(Instrumental)")
-                        || Path.GetFileName(f).Contains("(Other)")
+                    ? Path.GetFileName(f).Contains("(Vocals)", StringComparison.OrdinalIgnoreCase)
+                    : Path.GetFileName(f)
+                        .Contains("(Instrumental)", StringComparison.OrdinalIgnoreCase)
+                        || Path.GetFileName(f)
+                            .Contains("(Other)", StringComparison.OrdinalIgnoreCase)
             );
 }

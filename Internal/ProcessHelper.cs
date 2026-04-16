@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 
 namespace PSCommonUtils.Internal;
@@ -66,5 +67,68 @@ internal static class ProcessHelper
 
         process.WaitForExit();
         return process.ExitCode;
+    }
+
+    // Merges stdout and stderr onto the calling thread via a BlockingCollection so that
+    // onLine (e.g. WriteVerbose) is always called on the cmdlet thread — required by PowerShell.
+    // Returns the exit code and full combined output for error reporting.
+    internal static (int ExitCode, string Output) RunStreamingOutput(
+        string fileName,
+        IEnumerable<string> args,
+        Action<string> onLine
+    )
+    {
+        var startInfo = new ProcessStartInfo(fileName, args)
+        {
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+        };
+        return RunStreamingOutput(startInfo, onLine);
+    }
+
+    // Overload that accepts a pre-built ProcessStartInfo — use when callers need to set
+    // environment variables or other properties before launching.
+    internal static (int ExitCode, string Output) RunStreamingOutput(
+        ProcessStartInfo startInfo,
+        Action<string> onLine
+    )
+    {
+        startInfo.RedirectStandardOutput = true;
+        startInfo.RedirectStandardError = true;
+
+        using var process =
+            Process.Start(startInfo)
+            ?? throw new InvalidOperationException($"Failed to start {startInfo.FileName}");
+
+        var queue = new BlockingCollection<string>();
+
+        var outTask = Task.Run(() =>
+        {
+            while (process.StandardOutput.ReadLine() is { } line)
+                queue.Add(line);
+        });
+        var errTask = Task.Run(() =>
+        {
+            while (process.StandardError.ReadLine() is { } line)
+                queue.Add(line);
+        });
+
+        Task.Run(async () =>
+        {
+            await Task.WhenAll(outTask, errTask);
+            queue.CompleteAdding();
+        });
+
+        var sb = new System.Text.StringBuilder();
+        foreach (var line in queue.GetConsumingEnumerable())
+        {
+            onLine(line);
+            sb.AppendLine(line);
+        }
+
+        process.WaitForExit();
+        return (process.ExitCode, sb.ToString());
     }
 }

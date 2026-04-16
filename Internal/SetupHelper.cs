@@ -21,13 +21,24 @@ internal static class SetupHelper
     public static string FfprobeExe => Path.Combine(ManagedBinDir, "ffprobe.exe");
     public static string FfplayExe => Path.Combine(ManagedBinDir, "ffplay.exe");
     public static string YtDlpExe => Path.Combine(ManagedBinDir, "yt-dlp.exe");
-    public static string UvExe => Path.Combine(ManagedBinDir, "uv.exe");
     public static string AudioSepExe => Path.Combine(ManagedBinDir, "audio-separator.exe");
 
     public static bool FfmpegInstalled => File.Exists(FfmpegExe);
     public static bool YtDlpInstalled => File.Exists(YtDlpExe);
-    public static bool UvInstalled => File.Exists(UvExe);
     public static bool AudioSepInstalled => File.Exists(AudioSepExe);
+
+    public static bool IsUvAvailable()
+    {
+        try
+        {
+            ProcessHelper.CaptureOutput("uv", ["--version"]);
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
 
     // ── HTTP ─────────────────────────────────────────────────────────────────
 
@@ -38,17 +49,13 @@ internal static class SetupHelper
         Timeout = TimeSpan.FromMinutes(30),
     };
 
-    public static async Task DownloadFileAsync(
-        string url,
-        string destPath,
-        Action<int> onProgress,
-        CancellationToken ct = default
-    )
+    // Synchronous download so the onProgress callback fires on the caller's thread,
+    // which is required for PowerShell's WriteProgress API.
+    public static void DownloadFile(string url, string destPath, Action<int> onProgress)
     {
-        using var response = await _http.GetAsync(
-            url,
-            HttpCompletionOption.ResponseHeadersRead,
-            ct
+        using var response = _http.Send(
+            new HttpRequestMessage(HttpMethod.Get, url),
+            HttpCompletionOption.ResponseHeadersRead
         );
         response.EnsureSuccessStatusCode();
 
@@ -57,13 +64,13 @@ internal static class SetupHelper
         var downloaded = 0L;
         var lastPct = -1;
 
-        using var src = await response.Content.ReadAsStreamAsync(ct);
-        await using var dest = File.Create(destPath);
+        using var src = response.Content.ReadAsStream();
+        using var dest = File.Create(destPath);
 
         int read;
-        while ((read = await src.ReadAsync(buffer, ct)) > 0)
+        while ((read = src.Read(buffer, 0, buffer.Length)) > 0)
         {
-            await dest.WriteAsync(buffer.AsMemory(0, read), ct);
+            dest.Write(buffer, 0, read);
             downloaded += read;
 
             if (total > 0)
@@ -142,7 +149,7 @@ internal static class SetupHelper
     public static string GetPipExtra(AudioSeparatorVariant variant) =>
         variant switch
         {
-            AudioSeparatorVariant.Cuda => "cuda",
+            AudioSeparatorVariant.Cuda => "gpu",
             AudioSeparatorVariant.DirectML => "dml",
             _ => "cpu",
         };
@@ -150,31 +157,72 @@ internal static class SetupHelper
     // Runs uv tool install/upgrade with UV_TOOL_BIN_DIR pointed at our managed bin
     // so the audio-separator shim lands alongside all other managed binaries.
     // Returns the process exit code. Output streams directly to the console.
-    public static int RunUvToolInstall(AudioSeparatorVariant variant)
+    public static (int ExitCode, string Output) RunUvToolInstall(
+        AudioSeparatorVariant variant,
+        Action<string> onLine
+    )
     {
         var extra = GetPipExtra(variant);
-        return RunUv(["tool", "install", $"audio-separator[{extra}]", "--reinstall"]);
+        var args = new List<string>
+        {
+            "tool",
+            "install",
+            $"audio-separator[{extra}]",
+            "--reinstall",
+            // Pin to Python 3.11 — audio-separator's ML dependencies (diffq-fixed, torch,
+            // onnxruntime) ship pre-built wheels for 3.11 but not for 3.13/3.14 yet.
+            "--python",
+            "3.11",
+        };
+
+        return RunUv([.. args], onLine);
     }
 
-    public static int RunUvToolUpgrade()
+    // After uv tool install, PyPI's torch (CPU-only, higher version number) wins over the
+    // PyTorch CUDA index. Fix by force-reinstalling torch directly into the tool's venv.
+    public static (int ExitCode, string Output) RunUvCudaTorchFix(Action<string> onLine)
     {
-        return RunUv(["tool", "upgrade", "audio-separator"]);
+        var toolPython = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+            "uv",
+            "tools",
+            "audio-separator",
+            "Scripts",
+            "python.exe"
+        );
+
+        return RunUv(
+            [
+                "pip",
+                "install",
+                "--python",
+                toolPython,
+                "torch",
+                "torchvision",
+                "torchaudio",
+                "--index-url",
+                "https://download.pytorch.org/whl/cu121",
+            ],
+            onLine
+        );
     }
 
-    private static int RunUv(string[] args)
+    public static (int ExitCode, string Output) RunUvToolUpgrade(Action<string> onLine)
     {
-        var startInfo = new System.Diagnostics.ProcessStartInfo(UvExe, args)
+        return RunUv(["tool", "upgrade", "audio-separator"], onLine);
+    }
+
+    private static (int ExitCode, string Output) RunUv(string[] args, Action<string> onLine)
+    {
+        var startInfo = new System.Diagnostics.ProcessStartInfo("uv", args)
         {
             UseShellExecute = false,
             CreateNoWindow = true,
         };
+        // Route the audio-separator shim into our managed bin so it stays alongside
+        // ffmpeg and yt-dlp — even though uv itself is system-installed.
         startInfo.Environment["UV_TOOL_BIN_DIR"] = ManagedBinDir;
-
-        using var process =
-            System.Diagnostics.Process.Start(startInfo)
-            ?? throw new InvalidOperationException("Failed to start uv");
-        process.WaitForExit();
-        return process.ExitCode;
+        return ProcessHelper.RunStreamingOutput(startInfo, onLine);
     }
 
     // ── Installed version capture ─────────────────────────────────────────────

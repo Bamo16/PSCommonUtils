@@ -40,9 +40,6 @@ public class InitializePSCommonUtilsCommand : PSCmdlet
 
     protected override void ProcessRecord()
     {
-        Directory.CreateDirectory(SetupHelper.ManagedBinDir);
-        Directory.CreateDirectory(SetupHelper.TempDir);
-
         var config = SetupConfig.Load(SetupHelper.ConfigPath);
 
         PrintHeader();
@@ -60,8 +57,12 @@ public class InitializePSCommonUtilsCommand : PSCmdlet
         if (!ShouldProcess(SetupHelper.ManagedBinDir, "Install PSCommonUtils dependencies"))
             return;
 
+        Directory.CreateDirectory(SetupHelper.ManagedBinDir);
+        Directory.CreateDirectory(SetupHelper.TempDir);
+
         ExecutePlan(plan, config);
         config.Save(SetupHelper.ConfigPath);
+        RefreshCurrentSession();
         PrintCompletionSummary(config, plan);
     }
 
@@ -306,16 +307,19 @@ public class InitializePSCommonUtilsCommand : PSCmdlet
     {
         try
         {
-            if (!SetupHelper.UvInstalled)
+            if (!SetupHelper.IsUvAvailable())
             {
-                Host.UI.WriteLine("  Installing uv (Python package manager)...");
-                InstallUv();
+                Host.UI.WriteLine("  uv not found — installing via official installer...");
+                InstallUvSystem();
 
-                if (!SetupHelper.UvInstalled)
+                if (!SetupHelper.IsUvAvailable())
                 {
                     WriteError(
                         new ErrorRecord(
-                            new InvalidOperationException("uv was not found after installation."),
+                            new InvalidOperationException(
+                                "uv was not found on PATH after installation. "
+                                    + "You may need to restart your terminal and re-run Initialize-PSCommonUtils."
+                            ),
                             "UvInstallFailed",
                             ErrorCategory.NotInstalled,
                             null
@@ -338,7 +342,10 @@ public class InitializePSCommonUtilsCommand : PSCmdlet
             );
             Host.UI.WriteLine("");
 
-            var exitCode = SetupHelper.RunUvToolInstall(variant);
+            var (exitCode, _) = SetupHelper.RunUvToolInstall(
+                variant,
+                line => Host.UI.WriteLine(line)
+            );
             if (exitCode != 0)
             {
                 WriteError(
@@ -352,6 +359,21 @@ public class InitializePSCommonUtilsCommand : PSCmdlet
                     )
                 );
                 return false;
+            }
+
+            if (variant == AudioSeparatorVariant.Cuda)
+            {
+                Host.UI.WriteLine(
+                    "  Installing CUDA-enabled PyTorch into audio-separator environment..."
+                );
+                var (torchExitCode, _) = SetupHelper.RunUvCudaTorchFix(line =>
+                    Host.UI.WriteLine(line)
+                );
+                if (torchExitCode != 0)
+                    WriteWarning(
+                        "CUDA PyTorch install failed — audio-separator will run in CPU mode. "
+                            + "Re-run Initialize-PSCommonUtils -SkipFfmpeg -SkipYtDlp -Force to retry."
+                    );
             }
 
             var version = SetupHelper.GetInstalledVersion(SetupHelper.AudioSepExe);
@@ -372,17 +394,29 @@ public class InitializePSCommonUtilsCommand : PSCmdlet
         }
     }
 
-    private void InstallUv()
+    private void InstallUvSystem()
     {
-        // uv ships a standalone zip with just uv.exe + uvx.exe — no installer required.
+        // Download the standalone zip — same approach as ffmpeg/yt-dlp, no installer script needed.
         var url =
             "https://github.com/astral-sh/uv/releases/latest/download/uv-x86_64-pc-windows-msvc.zip";
         var zipPath = Path.Combine(SetupHelper.TempDir, "uv.zip");
 
         DownloadWithProgress(url, zipPath, "uv", activityId: 3);
 
-        SetupHelper.ExtractFromZip(zipPath, SetupHelper.ManagedBinDir, ["uv.exe", "uvx.exe"]);
+        // Extract to %USERPROFILE%\.local\bin — uv's conventional location on Windows.
+        var uvBin = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+            ".local",
+            "bin"
+        );
+        SetupHelper.ExtractFromZip(zipPath, uvBin, ["uv.exe", "uvx.exe"]);
         File.Delete(zipPath);
+
+        // Persist to user PATH and apply immediately to the current process.
+        SetupHelper.AddToUserPath(uvBin);
+        var currentPath = Environment.GetEnvironmentVariable("PATH") ?? "";
+        if (!currentPath.Contains(uvBin, StringComparison.OrdinalIgnoreCase))
+            Environment.SetEnvironmentVariable("PATH", $"{uvBin};{currentPath}");
     }
 
     // ── Helpers ───────────────────────────────────────────────────────────────
@@ -431,20 +465,16 @@ public class InitializePSCommonUtilsCommand : PSCmdlet
         };
         WriteProgress(record);
 
-        Task.Run(() =>
-                SetupHelper.DownloadFileAsync(
-                    url,
-                    destPath,
-                    pct =>
-                    {
-                        record.PercentComplete = pct;
-                        record.StatusDescription = $"{pct}%";
-                        WriteProgress(record);
-                    }
-                )
-            )
-            .GetAwaiter()
-            .GetResult();
+        SetupHelper.DownloadFile(
+            url,
+            destPath,
+            pct =>
+            {
+                record.PercentComplete = pct;
+                record.StatusDescription = $"{pct}%";
+                WriteProgress(record);
+            }
+        );
 
         record.RecordType = ProgressRecordType.Completed;
         WriteProgress(record);
@@ -478,6 +508,55 @@ public class InitializePSCommonUtilsCommand : PSCmdlet
         catch
         {
             return defaultChoice;
+        }
+    }
+
+    // ── Session refresh ───────────────────────────────────────────────────────
+
+    private void RefreshCurrentSession()
+    {
+        // Update PATH in the current process so managed binaries are immediately usable.
+        var currentPath = Environment.GetEnvironmentVariable("PATH") ?? "";
+        if (!currentPath.Contains(SetupHelper.ManagedBinDir, StringComparison.OrdinalIgnoreCase))
+            Environment.SetEnvironmentVariable(
+                "PATH",
+                $"{SetupHelper.ManagedBinDir};{currentPath}"
+            );
+
+        // Apply $PSDefaultParameterValues in the caller's session — same logic as the psm1
+        // runs at import time, but the binaries didn't exist then.
+        var sb = new System.Text.StringBuilder();
+
+        if (SetupHelper.FfmpegInstalled)
+        {
+            sb.AppendLine(
+                $"$global:PSDefaultParameterValues['*:FfmpegPath'] = '{SetupHelper.FfmpegExe}'"
+            );
+            sb.AppendLine(
+                $"$global:PSDefaultParameterValues['*:FfplayPath'] = '{SetupHelper.FfplayExe}'"
+            );
+        }
+
+        if (SetupHelper.YtDlpInstalled)
+            sb.AppendLine(
+                $"$global:PSDefaultParameterValues['*:YtdlpPath'] = '{SetupHelper.YtDlpExe}'"
+            );
+
+        if (SetupHelper.AudioSepInstalled)
+            sb.AppendLine(
+                $"$global:PSDefaultParameterValues['*:AudioSeparatorPath'] = '{SetupHelper.AudioSepExe}'"
+            );
+
+        if (sb.Length > 0)
+        {
+            try
+            {
+                InvokeCommand.InvokeScript(sb.ToString());
+            }
+            catch (Exception ex)
+            {
+                WriteVerbose($"[Initialize-PSCommonUtils] Session refresh failed: {ex.Message}");
+            }
         }
     }
 
@@ -532,11 +611,10 @@ public class InitializePSCommonUtilsCommand : PSCmdlet
         Host.UI.WriteLine("");
 
         if (plan.AddToPath || config.PathAdded)
-            Host.UI.WriteLine("  PATH updated — restart your terminal for it to take effect.");
-        else
             Host.UI.WriteLine(
-                "  Restart your PowerShell session to apply the new binary defaults."
+                "  PATH updated — other applications will see the new binaries after restarting their terminals."
             );
+        Host.UI.WriteLine("  Your current PowerShell session is ready to use.");
 
         Host.UI.WriteLine("");
     }
