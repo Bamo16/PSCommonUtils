@@ -50,7 +50,7 @@ if ($Task -eq 'Deploy')
     }
 
     # 4. Copy manifest, script modules, and any format/type files
-    $SupportFiles = Get-ChildItem -Path $ProjectDir -Include '*.psd1', '*.psm1', '*.Format.ps1xml', '*.Types.ps1xml' -File
+    $SupportFiles = Get-ChildItem -Path "$ProjectDir\*" -Include '*.psd1', '*.psm1', '*.Format.ps1xml', '*.Types.ps1xml' -File
     foreach ($File in $SupportFiles)
     {
         Copy-Item -Path $File.FullName -Destination $UserModuleDir -Force

@@ -21,12 +21,15 @@
         'Invoke-Ffprobe'
     )
     CmdletsToExport   = @(
+        'Export-VideoClip'
+        'Export-YouTubeAudio'
         'Get-PSCommandPipelineParameter'
         'Get-PSProfile'
         'Get-VideoFrameInfo'
         'Get-VideoInfo'
         'Invoke-CliTool'
         'Invoke-VSCode'
+        'New-AlbumArtMusicVideo'
         'New-Shim'
         'New-Uri'
     )

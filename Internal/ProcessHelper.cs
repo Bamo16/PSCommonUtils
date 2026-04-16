@@ -49,4 +49,20 @@ internal static class ProcessHelper
         stderrTask.GetAwaiter().GetResult();
         process.WaitForExit();
     }
+
+    // No stdout/stderr redirection — lets ffmpeg -stats write progress directly to the console.
+    internal static void RunInteractive(string fileName, IEnumerable<string> args)
+    {
+        var startInfo = new ProcessStartInfo(fileName, args)
+        {
+            UseShellExecute = false,
+            CreateNoWindow = true,
+        };
+
+        using var process =
+            Process.Start(startInfo)
+            ?? throw new InvalidOperationException($"Failed to start {fileName}");
+
+        process.WaitForExit();
+    }
 }
