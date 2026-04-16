@@ -51,7 +51,8 @@ internal static class ProcessHelper
     }
 
     // No stdout/stderr redirection — lets ffmpeg -stats write progress directly to the console.
-    internal static void RunInteractive(string fileName, IEnumerable<string> args)
+    // Returns the process exit code so callers can detect failures.
+    internal static int RunInteractive(string fileName, IEnumerable<string> args)
     {
         var startInfo = new ProcessStartInfo(fileName, args)
         {
@@ -64,5 +65,6 @@ internal static class ProcessHelper
             ?? throw new InvalidOperationException($"Failed to start {fileName}");
 
         process.WaitForExit();
+        return process.ExitCode;
     }
 }
