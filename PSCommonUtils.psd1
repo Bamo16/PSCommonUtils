@@ -21,6 +21,7 @@
         'Invoke-Ffprobe'
     )
     CmdletsToExport   = @(
+        'Compress-VideoForDiscord'
         'Export-VideoClip'
         'Export-YouTubeAudio'
         'Get-PSCommandPipelineParameter'
