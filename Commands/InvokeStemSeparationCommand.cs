@@ -1,10 +1,10 @@
-using PSCommonUtils.Enums;
 using PSCommonUtils.Internal;
+using System.Text.RegularExpressions;
 
 namespace PSCommonUtils.Commands;
 
 [Cmdlet(VerbsLifecycle.Invoke, "StemSeparation", SupportsShouldProcess = true)]
-public class InvokeStemSeparationCommand : PSCmdlet
+public partial class InvokeStemSeparationCommand : PSCmdlet
 {
     [Parameter(Mandatory = true, Position = 0, ValueFromPipeline = true)]
     public string InputFile { get; set; }
@@ -16,237 +16,269 @@ public class InvokeStemSeparationCommand : PSCmdlet
     public string ModelsDir { get; set; }
 
     [Parameter]
-    [ValidateRange(2, 50)]
-    public int Overlap { get; set; } = 8;
+    [ArgumentCompleter(typeof(VocalPresetCompleter))]
+    public string[] VocalPreset { get; set; }
 
     [Parameter]
-    public FfmpegLogLevel LogLevel { get; set; } = FfmpegLogLevel.Warning;
-
-    [Parameter]
-    public SwitchParameter KeepPasses { get; set; }
-
-    [Parameter]
-    public string FfmpegPath { get; set; } = "ffmpeg.exe";
+    [ArgumentCompleter(typeof(InstrumentalPresetCompleter))]
+    public string[] InstrumentalPreset { get; set; }
 
     [Parameter]
     public string AudioSeparatorPath { get; set; } = "audio-separator.exe";
 
-    private static readonly string[] _models =
-    [
-        "model_bs_roformer_ep_317_sdr_12.9755.ckpt",
-        "model_bs_roformer_ep_368_sdr_12.9628.ckpt",
-        "mel_band_roformer_kim_ft2_unwa.ckpt",
-    ];
+    // Matches tqdm chunk progress: "  57%|######    | 18/32 [00:31<00:24, 1.75s/it]"
+    [GeneratedRegex(@"(\d+)%\|[^\|]*\|\s*(\d+)/(\d+)\s*\[([^<]+)<([^\s,\]]+)")]
+    private static partial Regex TqdmRegex();
+
+    // Matches tqdm download progress: "  8%|7         | 70.7M/913M [00:00<00:08, 105MiB/s]"
+    [GeneratedRegex(@"(\d+)%\|[^\|]*\|\s*([\d.]+\w*)/([\d.]+\w+)")]
+    private static partial Regex TqdmDownloadRegex();
+
+    private readonly CancellationTokenSource _cts = new();
+
+    protected override void StopProcessing() => _cts.Cancel();
 
     protected override void ProcessRecord()
     {
+        var vocalPresets = VocalPreset ?? [];
+        var instrumentalPresets = InstrumentalPreset ?? [];
+
+        if (vocalPresets.Length == 0 && instrumentalPresets.Length == 0)
+        {
+            ThrowTerminatingError(new ErrorRecord(
+                new ArgumentException("Specify at least one of -VocalPreset or -InstrumentalPreset."),
+                "NoPresetSpecified",
+                ErrorCategory.InvalidArgument,
+                null
+            ));
+            return;
+        }
+
         var resolvedInput = SessionState
             .Path.GetResolvedProviderPathFromPSPath(InputFile, out _)
             .First();
         var baseName = Path.GetFileNameWithoutExtension(resolvedInput);
-
         var outputDir = ResolveOutputDir();
         var modelsDir = ResolveModelsDir();
 
-        if (
-            !ShouldProcess(
-                resolvedInput,
-                $"Run {_models.Length}-pass ensemble stem separation (overlap={Overlap})"
-            )
-        )
+        var presetSummary = string.Join(", ",
+            vocalPresets.Select(p => $"vocals={p}")
+                .Concat(instrumentalPresets.Select(p => $"instrumentals={p}")));
+
+        if (!ShouldProcess(resolvedInput, $"Run stem separation ({presetSummary})"))
             return;
 
         Directory.CreateDirectory(outputDir);
-        Directory.CreateDirectory(modelsDir);
+
+        var totalPasses = vocalPresets.Length + instrumentalPresets.Length;
+        var passWeight = 100 / totalPasses;
+        var passIndex = 0;
 
         var tempRoot = Path.Combine(Path.GetTempPath(), $"stem-ensemble-{Guid.NewGuid():N}");
-        Directory.CreateDirectory(tempRoot);
 
         try
         {
-            var vocalStems = new List<string>();
-            var instrumentalStems = new List<string>();
-
-            for (int i = 0; i < _models.Length; i++)
+            var overall = new ProgressRecord(1, "Invoke-StemSeparation", "Starting...")
             {
-                var passNum = i + 1;
-                var passDir = Path.Combine(tempRoot, $"pass_{passNum}");
+                PercentComplete = 0,
+            };
+
+            foreach (var preset in vocalPresets)
+            {
+                if (_cts.IsCancellationRequested) return;
+
+                var passDir = Path.Combine(tempRoot, preset);
                 Directory.CreateDirectory(passDir);
 
-                WriteVerbose(
-                    $"[Invoke-StemSeparation] Pass {passNum}/{_models.Length}: {_models[i]}"
+                overall.StatusDescription = $"Vocals: {preset} (pass {passIndex + 1}/{totalPasses})";
+                overall.PercentComplete = passIndex * passWeight;
+                WriteProgress(overall);
+                WriteVerbose($"[Invoke-StemSeparation] Vocal preset: {preset}");
+
+                var (exit, output) = RunPresetPass(
+                    resolvedInput, preset, modelsDir, passDir,
+                    passLabel: $"Vocals ({preset})",
+                    passStartPct: passIndex * passWeight,
+                    passWeight: passWeight
                 );
 
-                var (exitCode, stderr) = RunSeparationPass(
-                    resolvedInput,
-                    _models[i],
-                    modelsDir,
-                    passDir
-                );
-                if (exitCode != 0)
+                if (exit != 0)
                 {
-                    var detail = string.IsNullOrWhiteSpace(stderr) ? "" : $"\n{stderr.Trim()}";
-                    ThrowTerminatingError(
-                        new ErrorRecord(
-                            new InvalidOperationException(
-                                $"audio-separator exited with code {exitCode} on pass {passNum} ({_models[i]}){detail}"
-                            ),
-                            "StemSeparationFailed",
-                            ErrorCategory.OperationStopped,
-                            resolvedInput
-                        )
-                    );
+                    ThrowTerminatingError(new ErrorRecord(
+                        new InvalidOperationException(
+                            $"audio-separator exited with code {exit} on vocal preset '{preset}'"
+                            + (string.IsNullOrWhiteSpace(output) ? "" : $"\n{output.Trim()}")
+                        ),
+                        "StemSeparationFailed", ErrorCategory.OperationStopped, resolvedInput
+                    ));
                     return;
                 }
 
-                var vocals = FindStem(passDir, isVocals: true);
-                if (vocals == null)
+                var stemFile = FindStem(passDir, isVocals: true);
+                if (stemFile == null)
                 {
-                    ThrowTerminatingError(
-                        new ErrorRecord(
-                            new FileNotFoundException(
-                                $"No vocals stem found in pass {passNum} output: {passDir}"
-                            ),
-                            "VocalsStemNotFound",
-                            ErrorCategory.ObjectNotFound,
-                            passDir
-                        )
-                    );
+                    ThrowTerminatingError(new ErrorRecord(
+                        new FileNotFoundException($"No vocals stem found in: {passDir}"),
+                        "VocalsStemNotFound", ErrorCategory.ObjectNotFound, passDir
+                    ));
                     return;
                 }
 
-                var instrumental = FindStem(passDir, isVocals: false);
-                if (instrumental == null)
-                {
-                    ThrowTerminatingError(
-                        new ErrorRecord(
-                            new FileNotFoundException(
-                                $"No instrumental/other stem found in pass {passNum} output: {passDir}"
-                            ),
-                            "InstrumentalStemNotFound",
-                            ErrorCategory.ObjectNotFound,
-                            passDir
-                        )
-                    );
-                    return;
-                }
+                var outPath = Path.Combine(outputDir, $"{baseName} ({preset}).flac");
+                File.Copy(stemFile, outPath, overwrite: true);
+                Host.UI.WriteLine(ConsoleColor.Green, Host.UI.RawUI.BackgroundColor, $"  {outPath}");
 
-                vocalStems.Add(vocals);
-                instrumentalStems.Add(instrumental);
+                passIndex++;
             }
 
-            var vocalsOut = Path.Combine(outputDir, $"{baseName} (Vocal).flac");
-            var instrumentalOut = Path.Combine(outputDir, $"{baseName} (Instrumental).flac");
-
-            WriteVerbose($"[Invoke-StemSeparation] Mixing {vocalStems.Count} vocal stems");
-            MixEnsemble(vocalStems, vocalsOut);
-
-            WriteVerbose(
-                $"[Invoke-StemSeparation] Mixing {instrumentalStems.Count} instrumental stems"
-            );
-            MixEnsemble(instrumentalStems, instrumentalOut);
-
-            if (File.Exists(vocalsOut) && File.Exists(instrumentalOut))
+            foreach (var preset in instrumentalPresets)
             {
-                Host.UI.WriteLine(
-                    ConsoleColor.Green,
-                    Host.UI.RawUI.BackgroundColor,
-                    "[Invoke-StemSeparation] Done."
+                if (_cts.IsCancellationRequested) return;
+
+                var passDir = Path.Combine(tempRoot, preset);
+                Directory.CreateDirectory(passDir);
+
+                overall.StatusDescription = $"Instrumentals: {preset} (pass {passIndex + 1}/{totalPasses})";
+                overall.PercentComplete = passIndex * passWeight;
+                WriteProgress(overall);
+                WriteVerbose($"[Invoke-StemSeparation] Instrumental preset: {preset}");
+
+                var (exit, output) = RunPresetPass(
+                    resolvedInput, preset, modelsDir, passDir,
+                    passLabel: $"Instrumentals ({preset})",
+                    passStartPct: passIndex * passWeight,
+                    passWeight: passWeight
                 );
-                Host.UI.WriteLine(
-                    ConsoleColor.Green,
-                    Host.UI.RawUI.BackgroundColor,
-                    $"  Vocals:       {vocalsOut}"
-                );
-                Host.UI.WriteLine(
-                    ConsoleColor.Green,
-                    Host.UI.RawUI.BackgroundColor,
-                    $"  Instrumental: {instrumentalOut}"
-                );
+
+                if (exit != 0)
+                {
+                    ThrowTerminatingError(new ErrorRecord(
+                        new InvalidOperationException(
+                            $"audio-separator exited with code {exit} on instrumental preset '{preset}'"
+                            + (string.IsNullOrWhiteSpace(output) ? "" : $"\n{output.Trim()}")
+                        ),
+                        "StemSeparationFailed", ErrorCategory.OperationStopped, resolvedInput
+                    ));
+                    return;
+                }
+
+                var stemFile = FindStem(passDir, isVocals: false);
+                if (stemFile == null)
+                {
+                    ThrowTerminatingError(new ErrorRecord(
+                        new FileNotFoundException($"No instrumental stem found in: {passDir}"),
+                        "InstrumentalStemNotFound", ErrorCategory.ObjectNotFound, passDir
+                    ));
+                    return;
+                }
+
+                var outPath = Path.Combine(outputDir, $"{baseName} ({preset}).flac");
+                File.Copy(stemFile, outPath, overwrite: true);
+                Host.UI.WriteLine(ConsoleColor.Green, Host.UI.RawUI.BackgroundColor, $"  {outPath}");
+
+                passIndex++;
             }
+
+            overall.RecordType = ProgressRecordType.Completed;
+            WriteProgress(overall);
+
+            Host.UI.WriteLine(ConsoleColor.Green, Host.UI.RawUI.BackgroundColor,
+                "[Invoke-StemSeparation] Done.");
         }
         finally
         {
-            if (!KeepPasses)
-            {
-                try
-                {
-                    Directory.Delete(tempRoot, recursive: true);
-                    WriteVerbose("[Invoke-StemSeparation] Cleaned up temp files.");
-                }
-                catch
-                {
-                    WriteWarning(
-                        $"[Invoke-StemSeparation] Failed to clean up temp directory: {tempRoot}"
-                    );
-                }
-            }
-            else
-            {
-                Host.UI.WriteLine(
-                    Host.UI.RawUI.ForegroundColor,
-                    Host.UI.RawUI.BackgroundColor,
-                    $"[Invoke-StemSeparation] Intermediate passes kept at: {tempRoot}"
-                );
-            }
+            _cts.Dispose();
+            try { Directory.Delete(tempRoot, recursive: true); }
+            catch { /* non-fatal */ }
         }
     }
 
-    private (int ExitCode, string StdErr) RunSeparationPass(
+    private (int ExitCode, string Output) RunPresetPass(
         string inputFile,
-        string model,
+        string preset,
         string modelsDir,
-        string passDir
+        string passDir,
+        string passLabel,
+        int passStartPct,
+        int passWeight
     )
     {
-        string[] args =
-        [
+        var args = new List<string>
+        {
             inputFile,
-            "--model_filename",
-            model,
-            "--model_file_dir",
-            modelsDir,
-            "--output_dir",
-            passDir,
-            "--output_format",
-            "FLAC",
-            "--mdxc_overlap",
-            Overlap.ToString(),
-        ];
+            "--ensemble_preset", preset,
+            "--model_file_dir", modelsDir,
+            "--output_dir", passDir,
+            "--output_format", "FLAC",
+        };
 
         return ProcessHelper.RunStreamingOutput(
             AudioSeparatorPath,
             args,
-            line => WriteVerbose($"[audio-separator] {line}")
+            line =>
+            {
+                if (_cts.IsCancellationRequested) return;
+
+                var match = TqdmRegex().Match(line);
+                if (match.Success)
+                {
+                    var tqdmPct = int.Parse(match.Groups[1].Value);
+                    var current = match.Groups[2].Value;
+                    var total = match.Groups[3].Value;
+                    var remaining = match.Groups[5].Value;
+                    var overallPct = passStartPct + tqdmPct * passWeight / 100;
+
+                    WriteProgress(new ProgressRecord(1, "Invoke-StemSeparation", passLabel)
+                    {
+                        PercentComplete = overallPct,
+                    });
+                    WriteProgress(new ProgressRecord(2, "audio-separator", $"Chunk {current}/{total}")
+                    {
+                        PercentComplete = tqdmPct,
+                        SecondsRemaining = ParseSeconds(remaining),
+                        ParentActivityId = 1,
+                    });
+                }
+                else
+                {
+                    var dlMatch = TqdmDownloadRegex().Match(line);
+                    if (dlMatch.Success)
+                    {
+                        var pct = int.Parse(dlMatch.Groups[1].Value);
+                        var downloaded = dlMatch.Groups[2].Value;
+                        var total = dlMatch.Groups[3].Value;
+                        WriteProgress(new ProgressRecord(2, "audio-separator", $"Downloading model {downloaded}/{total}")
+                        {
+                            PercentComplete = pct,
+                            ParentActivityId = 1,
+                        });
+                    }
+                    else
+                    {
+                        WriteVerbose($"[audio-separator] {line}");
+                    }
+                }
+            },
+            _cts.Token
         );
     }
 
-    private void MixEnsemble(List<string> stems, string outputPath)
+    private static int ParseSeconds(string timeStr)
     {
-        var inputArgs = stems.SelectMany(s => (string[])["-i", s]);
-        var filterInputs = string.Concat(Enumerable.Range(0, stems.Count).Select(i => $"[{i}:a]"));
-
-        var args = new List<string>
+        var parts = timeStr.Split(':');
+        try
         {
-            "-hide_banner",
-            "-loglevel",
-            LogLevel.ToString().ToLowerInvariant(),
-            "-stats",
-        };
-
-        args.AddRange(inputArgs);
-        args.AddRange([
-            "-filter_complex",
-            $"{filterInputs}amix=inputs={stems.Count}:normalize=1",
-            "-c:a",
-            "flac",
-            "-compression_level",
-            "8",
-            "-y",
-            outputPath,
-        ]);
-
-        ProcessHelper.RunInteractive(FfmpegPath, args);
+            return parts.Length switch
+            {
+                2 => int.Parse(parts[0]) * 60 + (int)double.Parse(parts[1]),
+                3 => int.Parse(parts[0]) * 3600 + int.Parse(parts[1]) * 60 + (int)double.Parse(parts[2]),
+                _ => -1,
+            };
+        }
+        catch
+        {
+            return -1;
+        }
     }
 
     private string ResolveOutputDir()
@@ -281,9 +313,7 @@ public class InvokeStemSeparationCommand : PSCmdlet
             .FirstOrDefault(f =>
                 isVocals
                     ? Path.GetFileName(f).Contains("(Vocals)", StringComparison.OrdinalIgnoreCase)
-                    : Path.GetFileName(f)
-                        .Contains("(Instrumental)", StringComparison.OrdinalIgnoreCase)
-                        || Path.GetFileName(f)
-                            .Contains("(Other)", StringComparison.OrdinalIgnoreCase)
+                    : Path.GetFileName(f).Contains("(Instrumental)", StringComparison.OrdinalIgnoreCase)
+                      || Path.GetFileName(f).Contains("(Other)", StringComparison.OrdinalIgnoreCase)
             );
 }
