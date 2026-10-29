@@ -15,16 +15,16 @@ public class YtdlpVideoInfo
     public string Uploader { get; init; }
 
     [JsonPropertyName("duration")]
-    public double Duration { get; init; }
+    public double? Duration { get; init; }
 
     [JsonPropertyName("width")]
-    public int Width { get; init; }
+    public int? Width { get; init; }
 
     [JsonPropertyName("height")]
-    public int Height { get; init; }
+    public int? Height { get; init; }
 
     [JsonPropertyName("fps")]
-    public double Fps { get; init; }
+    public double? Fps { get; init; }
 
     [JsonPropertyName("vcodec")]
     public string Vcodec { get; init; }

@@ -38,9 +38,11 @@ internal static class YtdlpService
         string uri,
         string ytdlpPath,
         CookiesFromBrowser cookiesFromBrowser,
-        JsRuntime jsRuntime
+        JsRuntime jsRuntime,
+        out string error
     )
     {
+        error = null;
         var videoId = ParseVideoId(uri);
 
         Directory.CreateDirectory(_cacheDir);
@@ -54,13 +56,16 @@ internal static class YtdlpService
         }
 
         var args = BuildYtdlpArgs(uri, cookiesFromBrowser, jsRuntime);
-        var lines = ProcessHelper.CaptureLines(ytdlpPath, args).ToList();
+        var (lines, stderr) = ProcessHelper.CaptureLinesEager(ytdlpPath, args);
 
         var jsonLine = lines.FirstOrDefault(l => l.TrimStart().StartsWith("{"));
         var httpLines = lines.Where(l => l.StartsWith("http")).ToList();
 
         if (jsonLine == null || httpLines.Count < 2)
+        {
+            error = stderr;
             return null;
+        }
 
         var metadata = YtdlpVideoInfo.Deserialize(jsonLine);
         if (metadata == null)
@@ -81,9 +86,12 @@ internal static class YtdlpService
         string uri,
         string ytdlpPath,
         CookiesFromBrowser cookiesFromBrowser,
-        JsRuntime jsRuntime
+        JsRuntime jsRuntime,
+        out string error,
+        Action<string> verboseLog = null
     )
     {
+        error = null;
         var videoId = ParseVideoId(uri);
 
         Directory.CreateDirectory(_cacheDir);
@@ -97,13 +105,24 @@ internal static class YtdlpService
         }
 
         var args = BuildAudioArgs(uri, cookiesFromBrowser, jsRuntime);
-        var lines = ProcessHelper.CaptureLines(ytdlpPath, args).ToList();
+        verboseLog?.Invoke($"[yt-dlp] {ytdlpPath} {string.Join(" ", args)}");
+
+        var (lines, stderr) = ProcessHelper.CaptureLinesEager(ytdlpPath, args);
+
+        verboseLog?.Invoke($"[yt-dlp] stdout lines: {lines.Count}");
+        for (var i = 0; i < Math.Min(lines.Count, 3); i++)
+            verboseLog?.Invoke($"[yt-dlp] stdout[{i}]: {lines[i][..Math.Min(120, lines[i].Length)]}");
+        if (!string.IsNullOrWhiteSpace(stderr))
+            verboseLog?.Invoke($"[yt-dlp] stderr: {stderr.Trim()[..Math.Min(500, stderr.Trim().Length)]}");
 
         var jsonLine = lines.FirstOrDefault(l => l.TrimStart().StartsWith("{"));
         var audioUrl = lines.FirstOrDefault(l => l.StartsWith("http"));
 
         if (jsonLine == null || audioUrl == null)
+        {
+            error = stderr;
             return null;
+        }
 
         var metadata = YtdlpVideoInfo.Deserialize(jsonLine);
         if (metadata == null)
@@ -123,7 +142,7 @@ internal static class YtdlpService
         var args = new List<string>
         {
             "-f",
-            "774/bestaudio",
+            "bestaudio",
             "--no-playlist",
             "--no-warnings",
             "--dump-json",

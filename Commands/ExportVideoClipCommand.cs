@@ -53,10 +53,18 @@ public class ExportVideoClipCommand : PSCmdlet
     {
         WriteVerbose($"[Export-VideoClip] Resolving streams for: {Uri}");
 
-        var streams = YtdlpService.ResolveStreams(Uri, YtdlpPath, CookiesFromBrowser, JsRuntime);
+        var streams = YtdlpService.ResolveStreams(
+            Uri,
+            YtdlpPath,
+            CookiesFromBrowser,
+            JsRuntime,
+            out var ytdlpError
+        );
         if (streams == null)
         {
             WriteWarning($"[Export-VideoClip] Failed to resolve streams for: {Uri}");
+            if (!string.IsNullOrWhiteSpace(ytdlpError))
+                WriteWarning(ytdlpError.Trim());
             return;
         }
 

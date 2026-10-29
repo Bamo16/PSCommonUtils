@@ -62,11 +62,15 @@ public class ExportYouTubeAudioCommand : PSCmdlet
                 targetUrl,
                 YtdlpPath,
                 CookiesFromBrowser,
-                JsRuntime
+                JsRuntime,
+                out var ytdlpError,
+                WriteVerbose
             );
             if (audio == null)
             {
                 WriteWarning($"Failed to retrieve audio info for: {targetUrl}");
+                if (!string.IsNullOrWhiteSpace(ytdlpError))
+                    WriteWarning(ytdlpError.Trim());
                 continue;
             }
 
@@ -146,6 +150,7 @@ public class ExportYouTubeAudioCommand : PSCmdlet
                     Host.UI.RawUI.BackgroundColor,
                     $"[Export-YouTubeAudio] Exported: {outputPath}"
                 );
+                WriteObject(outputPath);
             }
         }
     }
