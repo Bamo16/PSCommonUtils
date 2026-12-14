@@ -75,17 +75,19 @@ foreach ($legacyPath in $LegacyKeyPaths)
 }
 
 # PSCommonUtils targets PowerShell 7+ (Core); Windows PowerShell 5.1's "powershell.exe" can't load
-# it. Prefer the standalone MSI/winget install over the WindowsApps alias, which can be a
-# not-yet-installed app-execution-alias stub.
+# it. Prefer the standalone MSI/winget install; otherwise use the Store install's app-execution
+# alias, never the package's own path under Program Files\WindowsApps, which carries the version
+# number and breaks on every update. (The MSI install was replaced by the Store one on
+# 2026-12-11, which left the menu entry pointing at a missing pwsh.exe and Explorer showing
+# "Select an app to open this file" instead.) Re-run this script after switching installs.
 $PwshPath = "$env:ProgramFiles\PowerShell\7\pwsh.exe"
 if (!(Test-Path $PwshPath))
 {
-    $PwshCommand = Get-Command pwsh.exe -ErrorAction SilentlyContinue
-    if (!$PwshCommand)
+    $PwshPath = "$env:LOCALAPPDATA\Microsoft\WindowsApps\pwsh.exe"
+    if (!(Test-Path $PwshPath))
     {
         throw 'pwsh.exe (PowerShell 7+) was not found. Install it before setting up this context menu entry.'
     }
-    $PwshPath = $PwshCommand.Source
 }
 
 $command = "`"$PwshPath`" -NoLogo -NoProfile -ExecutionPolicy Bypass -File `"$ScriptPath`" `"%1`""
